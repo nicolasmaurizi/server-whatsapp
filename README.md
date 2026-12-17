@@ -34,7 +34,10 @@ Cliente autenticado con LocalAuth para no tener que escanear cada vez.
 ## ¿Como comenzar?
 
 - git clone (copia este repositorio a tu PC)
-- npm i (Actualiza los paquetes necesario)
+- Instalar Node.js 26.13.1 LTS y npm 11.20.0
+- npm ci (instalacion reproducible desde package-lock.json)
 - npm run start (Ejecuta este proyecto)
+
+El proyecto requiere Node.js >=26.13.1 <27 y npm >=11.20.0 <12.
 
 💬 Creo que este tipo de integraciones pueden ser un gran paso para soluciones de atención al cliente, seguimiento de pedidos y bots de soporte.
