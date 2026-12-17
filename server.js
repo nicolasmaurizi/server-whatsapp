@@ -12,6 +12,7 @@ app.use(express.json());
 const aiConfig = loadAIConfig();
 
 let qrCodeImage = null;
+let initializationStatus = 'initializing';
 
 const client = new Client({
     authStrategy: new LocalAuth(),
@@ -29,9 +30,13 @@ client.on('qr', async qr => {
 
 client.on('ready', () => {
     console.log('✅ Cliente de WhatsApp listo');
+    initializationStatus = 'ready';
     qrCodeImage = null; // Limpia el QR una vez conectado
 });
 
+client.on('disconnected', () => {
+    initializationStatus = 'disconnected';
+});
 
 if (aiConfig.enabled) {
     const llmService = createLLMService(aiConfig);
@@ -45,7 +50,23 @@ if (aiConfig.enabled) {
     console.log('AI automatic replies enabled');
 }
 
-client.initialize();
+async function initializeWhatsAppClient() {
+    try {
+        await client.initialize();
+    } catch (error) {
+        initializationStatus = 'failed';
+        console.error('WhatsApp client initialization failed', { name: error?.name || 'Error' });
+        if (typeof client.destroy === 'function') {
+            try {
+                await client.destroy();
+            } catch (cleanupError) {
+                console.error('WhatsApp client cleanup failed', { name: cleanupError?.name || 'Error' });
+            }
+        }
+    }
+}
+
+initializeWhatsAppClient();
 
 // Endpoint para enviar un mensaje
 app.post('/send', async (req, res) => {
@@ -68,6 +89,9 @@ app.post('/send', async (req, res) => {
 
 // Endpoint para mostrar QR en navegador
 app.get('/qr', (req, res) => {
+    if (initializationStatus === 'failed') {
+        return res.send('<h2>WhatsApp client initialization failed</h2>');
+    }
     if (!qrCodeImage) {
         return res.send('<h2>No hay QR disponible (cliente ya conectado o en proceso)</h2>');
     }
@@ -81,6 +105,7 @@ app.get('/qr', (req, res) => {
     `);
 });
 
+app.getWhatsAppInitializationStatus = () => initializationStatus;
 
 module.exports = app; 
 

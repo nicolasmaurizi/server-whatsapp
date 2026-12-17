@@ -8,6 +8,7 @@ jest.mock('whatsapp-web.js', () => {
         Client: jest.fn().mockImplementation(() => ({
             on: jest.fn(),
             initialize: jest.fn(),
+            destroy: jest.fn().mockResolvedValue(true),
             sendMessage: jest.fn().mockResolvedValue(true)
         })),
         LocalAuth: jest.fn()
