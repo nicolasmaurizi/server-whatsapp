@@ -1,51 +1,137 @@
+# 🚀 WhatsApp desde Node.js con respuestas automáticas mediante IA
 
-## 🚀 Proyecto rápido: Enviar y recibir mensajes de WhatsApp desde Node.js 
+Estos días estuve probando `whatsapp-web.js` integrado con Express para crear una API sencilla que permite enviar y recibir mensajes de WhatsApp desde Node.js. De forma opcional, la aplicación puede usar un LLM compatible con Chat Completions para generar respuestas automáticas a mensajes entrantes.
 
-Estos días estuve probando whatsapp-web.js integrado con Express para crear una API sencilla que permite:
+No es una integración con la API oficial de WhatsApp: utiliza WhatsApp Web mediante `whatsapp-web.js`.
 
-✅ Mostrar el código QR de conexión en el navegador.
-✅ Enviar mensajes de WhatsApp vía POST desde cualquier cliente.
-✅ Responder mensajes de forma programática.
+## ✅ Funcionalidades
 
-🔍 ¿Por qué hacerlo?
+- Autenticación de WhatsApp mediante código QR en el navegador.
+- Envío de mensajes mediante un endpoint HTTP `POST`.
+- Recepción de mensajes entrantes.
+- Respuestas automáticas opcionales generadas por un LLM.
+- Proveedor y modelo LLM configurables.
+- Comportamiento del asistente personalizable mediante un system prompt.
+- Respuestas enviadas exclusivamente al chat privado de origen.
+- Deduplicación de mensajes, cooldown por chat y límite de concurrencia.
+- Allowlist opcional de chats para pruebas controladas.
+- Autenticación persistente mediante `LocalAuth`, para no escanear el QR en cada inicio.
 
-Integración con sistemas internos.
+La funcionalidad de IA está desactivada por defecto.
 
-Automatización de notificaciones a clientes.
+## 🔍 ¿Por qué hacerlo?
 
-Respuesta automática a ciertos comandos.
+Este tipo de integración puede servir como punto de partida para:
 
-📄 Documentación básica del proyecto
+- Integración con sistemas internos.
+- Automatización de notificaciones a clientes.
+- Atención al cliente mediante inteligencia artificial.
+- Asistentes comerciales.
+- Bots de soporte.
+- Respuestas automáticas a consultas frecuentes.
+- Prototipos de asistentes conversacionales para WhatsApp.
 
-Endpoint para ver QR: GET /qr
+Estos son posibles casos de uso; el proyecto no incluye integraciones actuales con sistemas externos, bases de datos ni bases de conocimiento.
 
-Endpoint para enviar mensaje:
+## 🔄 ¿Cómo funciona?
 
+### Modo tradicional
+
+Con `AI_AUTO_REPLY_ENABLED=false`, la aplicación funciona como una integración tradicional de WhatsApp: permite autenticarse, recibir eventos y enviar mensajes mediante sus endpoints, sin invocar un LLM.
+
+### Modo con inteligencia artificial
+
+Con `AI_AUTO_REPLY_ENABLED=true`:
+
+1. WhatsApp recibe un mensaje privado de texto.
+2. La aplicación valida que el mensaje sea elegible y que respete los límites configurados.
+3. El mensaje y el system prompt configurado se envían al LLM.
+4. El LLM genera una respuesta.
+5. La aplicación valida el texto generado.
+6. La respuesta se envía al chat de WhatsApp que originó el mensaje.
+
+```mermaid
+flowchart LR
+    W[Mensaje privado de texto] --> V{¿Es elegible?}
+    V -- No --> I[Ignorar]
+    V -- Sí --> L[Consultar LLM]
+    L --> R{¿Respuesta válida?}
+    R -- No --> I
+    R -- Sí --> S[Responder al chat de origen]
+```
+
+## 📄 Endpoints
+
+### Ver el QR
+
+```http
+GET /qr
+```
+
+Abre esta URL en el navegador para consultar la representación HTML del QR cuando haya uno disponible.
+
+### Enviar un mensaje
+
+```http
 POST /send
+Content-Type: application/json
+```
+
+```json
 {
   "number": "Country code + area code + phone number",
   "message": "Hola desde Node.js 🚀"
 }
+```
 
-Cliente autenticado con LocalAuth para no tener que escanear cada vez.
+El número puede incluir el sufijo `@c.us`; si no lo incluye, la aplicación lo agrega. El endpoint requiere los campos `number` y `message`.
 
-⚠️ Nota importante: No usar para spam masivo, WhatsApp puede bloquear cuentas por automatización abusiva.
+## 🛠️ ¿Cómo comenzar?
 
-## ¿Como comenzar?
+Requisitos:
 
-- git clone (copia este repositorio a tu PC)
-- Instalar Node.js 26.13.1 LTS y npm 11.20.0
-- npm ci (instalacion reproducible desde package-lock.json)
-- npm run start (Ejecuta este proyecto)
+- Node.js `>=26.13.1 <27`.
+- npm `>=11.20.0 <12`.
 
-El proyecto requiere Node.js >=26.13.1 <27 y npm >=11.20.0 <12.
+Clonar el repositorio e instalar las dependencias:
 
-## Configuracion AI opcional
+```bash
+git clone https://github.com/nicolasmaurizi/server-whatsapp.git
+cd server-whatsapp
+npm ci
+```
 
-La capa LLM es independiente de WhatsApp y esta desactivada por defecto. Copiar `.env.example` a `.env` solo para desarrollo local y configurar las variables requeridas si se desea validar el servicio:
+La dependencia `whatsapp-web.js` está fijada al commit oficial de compatibilidad [38eb45b](https://github.com/wwebjs/whatsapp-web.js/commit/38eb45b2759450cc6fccb6a7a3f2cbc3bdb87db2). WhatsApp Web puede cambiar y afectar la compatibilidad.
+
+Para configurar la IA de forma opcional:
+
+```bash
+Copy-Item .env.example .env
+```
+
+En Linux/macOS:
+
+```bash
+cp .env.example .env
+```
+
+Iniciar la aplicación:
+
+```bash
+npm run start
+```
+
+Abrir `http://localhost:3000/qr` en el navegador y vincular la cuenta escaneando el QR desde WhatsApp. `LocalAuth` mantiene la autenticación local para reutilizarla en inicios posteriores. No elimines `.wwebjs_auth/` si quieres conservar esa sesión.
+
+## ⚙️ Configuración de IA opcional
+
+La capa LLM es independiente de WhatsApp y las respuestas automáticas están desactivadas por defecto. El proveedor debe exponer una API compatible con Chat Completions. Los cambios de configuración requieren reiniciar la aplicación.
 
 ```dotenv
+# Funcionalidad de IA (desactivada por defecto)
 AI_AUTO_REPLY_ENABLED=false
+
+# Proveedor LLM compatible con Chat Completions
 LLM_PROVIDER=openai-compatible
 LLM_BASE_URL=https://api.openai.com/v1
 LLM_API_KEY=
@@ -53,15 +139,96 @@ LLM_MODEL=
 LLM_TIMEOUT_MS=15000
 LLM_MAX_OUTPUT_TOKENS=500
 LLM_TEMPERATURE=0.3
+
+# Comportamiento del asistente
 AI_SYSTEM_PROMPT="Respond helpfully and concisely in the user's language."
+
+# Límites de procesamiento
 AI_AUTO_REPLY_MAX_CONCURRENT=3
 AI_AUTO_REPLY_CHAT_COOLDOWN_MS=5000
 AI_AUTO_REPLY_DEDUP_TTL_MS=600000
 AI_AUTO_REPLY_DEDUP_MAX_ENTRIES=10000
 AI_AUTO_REPLY_MAX_RESPONSE_CHARS=2000
+
+# Allowlist opcional para pruebas controladas
 AI_AUTO_REPLY_ALLOWED_CHAT_IDS=
 ```
 
-La activacion valida estrictamente el proveedor, URL, modelo, credenciales y limites. Con `AI_AUTO_REPLY_ENABLED=true`, se procesan solo mensajes entrantes privados de texto y se responde al chat original, respetando deduplicacion, cooldown, allowlist y limites de concurrencia. Las pruebas usan WhatsApp y `fetch` simulados; no generan llamadas externas ni mensajes reales.
+Cuando la IA está habilitada, `LLM_BASE_URL`, `LLM_API_KEY` y `LLM_MODEL` deben ser compatibles con el proveedor elegido. Para endpoints remotos se requiere HTTPS y una clave válida. La allowlist acepta identificadores exactos de chats privados separados por comas; se recomienda configurarla antes de activar respuestas automáticas.
 
-💬 Creo que este tipo de integraciones pueden ser un gran paso para soluciones de atención al cliente, seguimiento de pedidos y bots de soporte.
+### Ejemplo de configuración con Groq
+
+```dotenv
+AI_AUTO_REPLY_ENABLED=true
+
+LLM_PROVIDER=openai-compatible
+LLM_BASE_URL=https://api.groq.com/openai/v1
+LLM_API_KEY=YOUR_GROQ_API_KEY
+LLM_MODEL=openai/gpt-oss-20b
+
+LLM_TIMEOUT_MS=15000
+LLM_MAX_OUTPUT_TOKENS=500
+LLM_TEMPERATURE=0.3
+
+AI_SYSTEM_PROMPT="Respond helpfully and concisely in the user's language."
+```
+
+El modelo debe estar disponible en la cuenta de Groq utilizada. Consulta la [documentación oficial de Groq](https://console.groq.com/docs) y administra las claves desde [Groq API Keys](https://console.groq.com/keys). La disponibilidad y las condiciones de uso de los modelos pueden cambiar; no se asume que un modelo específico sea siempre gratuito.
+
+Para una prueba controlada, configura también `AI_AUTO_REPLY_ALLOWED_CHAT_IDS` con un único chat privado autorizado antes de habilitar las respuestas.
+
+## ✍️ Personalización del asistente
+
+El comportamiento del asistente se puede adaptar mediante la variable existente `AI_SYSTEM_PROMPT`, sin modificar el código de la aplicación.
+
+Asistente general:
+
+```dotenv
+AI_SYSTEM_PROMPT="Respond helpfully and concisely in the user's language."
+```
+
+Atención al cliente:
+
+```dotenv
+AI_SYSTEM_PROMPT="Sos un asistente de atención al cliente. Respondé en español, de forma amable y clara. No inventes información."
+```
+
+Asistente comercial:
+
+```dotenv
+AI_SYSTEM_PROMPT="Sos un asistente comercial. Orientá al cliente, respondé consultas sobre productos y servicios y derivá a una persona cuando no tengas información suficiente."
+```
+
+El prompt se carga al iniciar la aplicación. No hay hot reload, archivos de prompts ni interfaz administrativa implementados.
+
+## ⚠️ Seguridad, privacidad y limitaciones
+
+- No usar para spam masivo: WhatsApp puede bloquear cuentas por automatización abusiva.
+- Este proyecto utiliza una integración no oficial con WhatsApp Web.
+- Los cambios de WhatsApp Web pueden afectar la compatibilidad; actualmente se utiliza un commit oficial fijado mientras se espera una versión estable con la corrección.
+- Las API keys y las sesiones de autenticación deben permanecer privadas.
+- El contenido de los mensajes privados elegibles se transmite al proveedor LLM configurado.
+- Los endpoints HTTP existentes no tienen autenticación; no expongas la aplicación públicamente sin agregar una protección adecuada.
+- Persisten limitaciones de seguridad conocidas en dependencias; revisa `npm audit` antes de cualquier despliegue.
+- Las respuestas automáticas actualmente procesan únicamente mensajes privados de texto.
+- No se implementó memoria de conversación: cada mensaje se procesa sin historial persistente.
+- La deduplicación y los límites de procesamiento se mantienen en memoria y no coordinan múltiples procesos.
+- El proyecto no debe considerarse listo para producción sin una revisión adicional de seguridad, privacidad, costos y operación.
+
+## 🧪 Pruebas
+
+Ejecutar la suite automatizada con:
+
+```bash
+npm test
+```
+
+Las pruebas usan WhatsApp simulado e interacciones HTTP del LLM simuladas; no envían mensajes reales ni realizan solicitudes a proveedores externos. Para conocer el diseño y las validaciones de cada fase, consulta:
+
+- [Servicio LLM genérico](docs/phases/phase-2-1-2-generic-llm-service.md)
+- [Respuestas automáticas de WhatsApp](docs/phases/phase-2-3-4-whatsapp-ai-auto-reply.md)
+- [Validación funcional controlada](docs/phases/phase-2-5-controlled-functional-validation.md)
+- [Hotfix de inicialización](docs/phases/phase-2-5-1-whatsapp-initialization-hotfix.md)
+- [Corrección oficial de compatibilidad](docs/phases/phase-2-5-2-upstream-whatsapp-compatibility-fix.md)
+
+💬 Creo que este tipo de integraciones pueden ser un gran paso para soluciones de atención al cliente, seguimiento de pedidos, bots de soporte y asistentes conversacionales configurables para WhatsApp.
