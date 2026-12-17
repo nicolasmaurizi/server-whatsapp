@@ -7,8 +7,8 @@
     "npm": ">=11.20.0 <12"
   },
   "scripts": {
-    "start": "node index",
-     "test": "jest"
+    "start": "node --env-file-if-exists=.env index",
+    "test": "jest"
   },
   "keywords": [],
   "author": "",
