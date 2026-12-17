@@ -1,0 +1,104 @@
+const { MessageDeduplication } = require('./message-deduplication');
+
+class AutoReplyService {
+    constructor({ llmService, config, sendMessage, logger = console, deduplication, clock = () => Date.now() }) {
+        if (!llmService || typeof llmService.generateResponse !== 'function') {
+            throw new TypeError('AutoReplyService requires an LLM service.');
+        }
+        if (typeof sendMessage !== 'function') throw new TypeError('AutoReplyService requires a message sender.');
+
+        this.llmService = llmService;
+        this.config = config;
+        this.sendMessage = sendMessage;
+        this.logger = logger;
+        this.clock = clock;
+        this.deduplication = deduplication || new MessageDeduplication({
+            ttlMs: config.autoReplyDedupTtlMs,
+            maxEntries: config.autoReplyDedupMaxEntries,
+            clock
+        });
+        this.allowedChatIds = new Set(config.autoReplyAllowedChatIds || []);
+        this.inFlightChats = new Set();
+        this.cooldownByChat = new Map();
+        this.activeCount = 0;
+        this.stopping = false;
+    }
+
+    async process(message) {
+        const validation = validateNormalizedMessage(message);
+        if (!validation.valid) return this.ignore(validation.reason);
+        if (this.stopping) return this.ignore('shutdown');
+        if (this.allowedChatIds.size > 0 && !this.allowedChatIds.has(message.chatId)) {
+            return this.ignore('not_allowlisted');
+        }
+
+        const now = this.clock();
+        this.cleanupCooldowns(now);
+        const lastAccepted = this.cooldownByChat.get(message.chatId);
+        if (lastAccepted !== undefined && now - lastAccepted < this.config.autoReplyChatCooldownMs) {
+            return this.ignore('chat_cooldown');
+        }
+        if (this.inFlightChats.has(message.chatId)) return this.ignore('chat_in_flight');
+        if (this.activeCount >= this.config.autoReplyMaxConcurrent) return this.ignore('global_capacity');
+        if (!this.deduplication.claim(message.messageId, now)) return this.ignore('duplicate_or_dedup_capacity');
+
+        this.inFlightChats.add(message.chatId);
+        this.cooldownByChat.set(message.chatId, now);
+        this.activeCount += 1;
+        this.logger.info?.('ai_auto_reply_processing_started');
+
+        try {
+            const result = await this.llmService.generateResponse({
+                systemPrompt: this.config.systemPrompt,
+                messages: [{ role: 'user', content: message.text }]
+            });
+            const text = result?.text;
+            if (typeof text !== 'string' || text.trim().length === 0) {
+                this.logger.warn?.('ai_auto_reply_invalid_response');
+                return this.ignore('invalid_response');
+            }
+            if (text.length > this.config.autoReplyMaxResponseChars) {
+                this.logger.warn?.('ai_auto_reply_response_too_large');
+                return this.ignore('response_too_large');
+            }
+
+            await this.sendMessage(message.chatId, text);
+            this.logger.info?.('ai_auto_reply_sent');
+            return { status: 'sent' };
+        } catch (error) {
+            this.logger.error?.('ai_auto_reply_failed', { code: error?.code || 'UNKNOWN' });
+            return { status: 'failed', code: error?.code || 'UNKNOWN' };
+        } finally {
+            this.activeCount -= 1;
+            this.inFlightChats.delete(message.chatId);
+        }
+    }
+
+    shutdown() {
+        this.stopping = true;
+    }
+
+    cleanupCooldowns(now = this.clock()) {
+        for (const [chatId, timestamp] of this.cooldownByChat) {
+            if (now - timestamp >= this.config.autoReplyChatCooldownMs) this.cooldownByChat.delete(chatId);
+        }
+        while (this.cooldownByChat.size > this.config.autoReplyDedupMaxEntries) {
+            this.cooldownByChat.delete(this.cooldownByChat.keys().next().value);
+        }
+    }
+
+    ignore(reason) {
+        this.logger.info?.('ai_auto_reply_ignored', { reason });
+        return { status: 'ignored', reason };
+    }
+}
+
+function validateNormalizedMessage(message) {
+    if (!message || typeof message !== 'object') return { valid: false, reason: 'invalid_message' };
+    if (typeof message.messageId !== 'string' || message.messageId.length === 0) return { valid: false, reason: 'invalid_message_id' };
+    if (typeof message.chatId !== 'string' || message.chatId.length === 0) return { valid: false, reason: 'invalid_chat_id' };
+    if (typeof message.text !== 'string' || message.text.trim().length === 0) return { valid: false, reason: 'empty_text' };
+    return { valid: true };
+}
+
+module.exports = { AutoReplyService, validateNormalizedMessage };

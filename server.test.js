@@ -1,5 +1,6 @@
 const request = require('supertest');
 const app = require('./server');
+const { Client } = require('whatsapp-web.js');
 
 // Mock de whatsapp-web.js para no abrir Chrome en los tests
 jest.mock('whatsapp-web.js', () => {
@@ -14,6 +15,11 @@ jest.mock('whatsapp-web.js', () => {
 });
 
 describe('API WhatsApp', () => {
+    test('AI automatic replies remain disconnected when disabled', () => {
+        const client = Client.mock.results[0].value;
+        expect(client.on).not.toHaveBeenCalledWith('message', expect.any(Function));
+    });
+
     test('POST /send - sin parámetros debe devolver 400', async () => {
         const res = await request(app)
             .post('/send')

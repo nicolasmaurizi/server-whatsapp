@@ -1,11 +1,17 @@
 const express = require('express');
 const { Client, LocalAuth } = require('whatsapp-web.js');
 const QRCode = require('qrcode');
+const { loadAIConfig } = require('./src/config/ai.config');
+const { createLLMService } = require('./src/services/llm/llm.service');
+const { AutoReplyService } = require('./src/services/auto-reply/auto-reply.service');
+const { registerIncomingMessageHandler } = require('./src/handlers/incoming-message.handler');
 
 const app = express();
 app.use(express.json());
 
-let qrCodeImage = null; // Aquí guardamos el QR en base64
+const aiConfig = loadAIConfig();
+
+let qrCodeImage = null;
 
 const client = new Client({
     authStrategy: new LocalAuth(),
@@ -25,6 +31,19 @@ client.on('ready', () => {
     console.log('✅ Cliente de WhatsApp listo');
     qrCodeImage = null; // Limpia el QR una vez conectado
 });
+
+
+if (aiConfig.enabled) {
+    const llmService = createLLMService(aiConfig);
+    const autoReplyService = new AutoReplyService({
+        llmService,
+        config: aiConfig,
+        sendMessage: (chatId, text) => client.sendMessage(chatId, text),
+        logger: console
+    });
+    registerIncomingMessageHandler(client, { autoReplyService, logger: console });
+    console.log('AI automatic replies enabled');
+}
 
 client.initialize();
 
@@ -61,6 +80,7 @@ app.get('/qr', (req, res) => {
         </html>
     `);
 });
+
 
 module.exports = app; 
 
