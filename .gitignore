@@ -19,6 +19,14 @@ knowledge/*
 !knowledge/README.md
 !knowledge/example-business.example.md
 
+# Local MCP configuration and credentials
+config/mcp.json
+
+# Optional standalone MCP demonstration runtime
+examples/mcp-demo-server/node_modules/
+examples/mcp-demo-server/.env
+examples/mcp-demo-server/coverage/
+
 # Build output
 dist/
 build/

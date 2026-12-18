@@ -31,7 +31,7 @@ Este tipo de integración puede servir como punto de partida para:
 - Respuestas automáticas a consultas frecuentes.
 - Prototipos de asistentes conversacionales para WhatsApp.
 
-Estos son posibles casos de uso; el proyecto no incluye integraciones actuales con sistemas externos, bases de datos ni bases de conocimiento.
+Estos son posibles casos de uso; el proyecto incluye una base de conocimiento local opcional y una integración MCP opcional para consultar herramientas remotas autorizadas.
 
 ## 🔄 ¿Cómo funciona?
 
@@ -136,6 +136,12 @@ AI_KNOWLEDGE_DIRECTORY=./knowledge
 AI_KNOWLEDGE_HOT_RELOAD=true
 AI_KNOWLEDGE_RELOAD_INTERVAL_MS=5000
 ```
+
+La base MCP opcional está desactivada por defecto. Requiere `AI_AUTO_REPLY_ENABLED=true` y `AI_MCP_ENABLED=true`, además de un `config/mcp.json` local basado en `config/mcp.example.json`. Puede configurar múltiples servidores mediante transporte Streamable HTTP; la aplicación descubre herramientas autorizadas y las adapta al proveedor LLM.
+
+La ejecución MCP requiere además `AI_MCP_EXECUTION_ENABLED=true`, una política `read-only` explícita por herramienta y una allowlist no vacía de chats autorizados. Las propuestas pasan por validación y límites de ejecución antes de continuar con el LLM; nunca se envían propuestas ni resultados intermedios a WhatsApp.
+
+Para pruebas locales existe un servidor MCP independiente y opcional en [`examples/mcp-demo-server`](examples/mcp-demo-server/), con datos ficticios de Empresa Noventia. Consulta su README y `config/mcp.noventia.example.json`; no requiere conexión externa ni modifica la configuración real del operador.
 
 Agrega documentos `.md`, `.txt`, `.json` o `.csv` directamente en `./knowledge`. Con hot reload habilitado, los cambios válidos se detectan y se publican automáticamente después de la validación; no se garantiza una latencia exacta de cinco segundos. Los cambios de variables de entorno todavía requieren reiniciar la aplicación. El contenido habilitado se transmite al proveedor LLM configurado; no incluyas secretos ni información confidencial.
 
@@ -243,5 +249,9 @@ Las pruebas usan WhatsApp simulado e interacciones HTTP del LLM simuladas; no en
 - [Validación funcional controlada](docs/phases/phase-2-5-controlled-functional-validation.md)
 - [Hotfix de inicialización](docs/phases/phase-2-5-1-whatsapp-initialization-hotfix.md)
 - [Corrección oficial de compatibilidad](docs/phases/phase-2-5-2-upstream-whatsapp-compatibility-fix.md)
+
+La validación MCP local del lanzamiento v1.2.0 incluye interoperabilidad de protocolo con el SDK oficial, el servidor Noventia local y un flujo end-to-end simulado: **PASS**. No se ejecutaron pruebas en vivo con WhatsApp, Groq/otro LLM externo ni servidores MCP externos: **NOT EXECUTED**. El lanzamiento es de desarrollo y la producción está **NOT APPROVED**.
+
+El informe de auditoría documenta las vulnerabilidades actuales de dependencias: la raíz registra 35 vulnerabilidades totales, incluidas 19 de producción (5 moderadas, 13 altas y 1 crítica). El servidor de demostración registra 0 vulnerabilidades de producción. Las vulnerabilidades de la raíz son principalmente transitivas de la cadena existente de WhatsApp/Puppeteer y no se resolvieron mediante actualizaciones forzadas.
 
 💬 Creo que este tipo de integraciones pueden ser un gran paso para soluciones de atención al cliente, seguimiento de pedidos, bots de soporte y asistentes conversacionales configurables para WhatsApp.
