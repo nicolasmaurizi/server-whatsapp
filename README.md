@@ -127,6 +127,18 @@ Abrir `http://localhost:3000/qr` en el navegador y vincular la cuenta escaneando
 
 La capa LLM es independiente de WhatsApp y las respuestas automáticas están desactivadas por defecto. El proveedor debe exponer una API compatible con Chat Completions. Los cambios de configuración requieren reiniciar la aplicación.
 
+La base de conocimiento local valida y carga documentos al iniciar la aplicación. Con ambas variables siguientes habilitadas, esos documentos se incluyen como contexto de referencia en las respuestas automáticas:
+
+```dotenv
+AI_AUTO_REPLY_ENABLED=true
+AI_KNOWLEDGE_ENABLED=true
+AI_KNOWLEDGE_DIRECTORY=./knowledge
+AI_KNOWLEDGE_HOT_RELOAD=true
+AI_KNOWLEDGE_RELOAD_INTERVAL_MS=5000
+```
+
+Agrega documentos `.md`, `.txt`, `.json` o `.csv` directamente en `./knowledge`. Con hot reload habilitado, los cambios válidos se detectan y se publican automáticamente después de la validación; no se garantiza una latencia exacta de cinco segundos. Los cambios de variables de entorno todavía requieren reiniciar la aplicación. El contenido habilitado se transmite al proveedor LLM configurado; no incluyas secretos ni información confidencial.
+
 ```dotenv
 # Funcionalidad de IA (desactivada por defecto)
 AI_AUTO_REPLY_ENABLED=false
@@ -139,6 +151,7 @@ LLM_MODEL=
 LLM_TIMEOUT_MS=15000
 LLM_MAX_OUTPUT_TOKENS=500
 LLM_TEMPERATURE=0.3
+AI_CONTEXT_MAX_TOTAL_CHARS=40000
 
 # Comportamiento del asistente
 AI_SYSTEM_PROMPT="Respond helpfully and concisely in the user's language."
