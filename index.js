@@ -1,4 +1,15 @@
 const app = require('./server');
 
 const PORT = 3000;
-app.listen(PORT, () => console.log(`🚀 Servidor en http://localhost:${PORT}/qr`));
+const server = app.listen(PORT, () => console.log('🚀 Servidor en http://localhost:' + PORT + '/qr'));
+
+let shuttingDown = false;
+async function shutdown() {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    await app.stopKnowledgeHotReload?.();
+    server.close();
+}
+
+process.once('SIGINT', shutdown);
+process.once('SIGTERM', shutdown);

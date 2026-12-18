@@ -7,6 +7,7 @@ const makeConfig = (overrides = {}) => ({
     autoReplyDedupTtlMs: 600_000,
     autoReplyDedupMaxEntries: 100,
     autoReplyMaxResponseChars: 100,
+    contextMaxTotalChars: 40_000,
     autoReplyAllowedChatIds: [],
     ...overrides
 });
@@ -33,6 +34,72 @@ describe('AutoReplyService', () => {
         });
         expect(JSON.stringify(llmService.generateResponse.mock.calls[0])).not.toContain('123@c.us');
         expect(sendMessage).toHaveBeenCalledWith('123@c.us', 'Hi there');
+    });
+
+    test('includes the initialized knowledge snapshot in the provider request', async () => {
+        const llmService = { generateResponse: jest.fn().mockResolvedValue({ text: 'Horario informado' }) };
+        const knowledgeService = {
+            isEnabled: jest.fn().mockReturnValue(true),
+            isAvailable: jest.fn().mockReturnValue(true),
+            getDocuments: jest.fn().mockReturnValue([
+                { id: 'company', filename: 'company.md', content: 'Abrimos a las nueve.', characterCount: 20 }
+            ])
+        };
+        const service = new AutoReplyService({
+            llmService,
+            config: makeConfig(),
+            knowledgeService,
+            sendMessage: jest.fn().mockResolvedValue(true),
+            logger
+        });
+
+        await expect(service.process(message({ text: '¿A qué hora abren?' }))).resolves.toEqual({ status: 'sent' });
+        const request = llmService.generateResponse.mock.calls[0][0];
+        expect(request.systemPrompt).toContain('Knowledge grounding policy');
+        expect(request.messages[0].content).toContain('company.md');
+        expect(request.messages.at(-1)).toEqual({ role: 'user', content: '¿A qué hora abren?' });
+        expect(knowledgeService.getDocuments).toHaveBeenCalledTimes(1);
+    });
+
+    test('does not invoke the LLM when the enabled knowledge snapshot is unavailable', async () => {
+        const llmService = { generateResponse: jest.fn() };
+        const knowledgeService = {
+            isEnabled: () => true,
+            isAvailable: () => false,
+            getDocuments: jest.fn()
+        };
+        const service = new AutoReplyService({
+            llmService,
+            config: makeConfig(),
+            knowledgeService,
+            sendMessage: jest.fn(),
+            logger
+        });
+
+        await expect(service.process(message())).resolves.toMatchObject({ status: 'failed', code: 'CONTEXT_KNOWLEDGE_ERROR' });
+        expect(llmService.generateResponse).not.toHaveBeenCalled();
+        expect(service.activeCount).toBe(0);
+        expect(knowledgeService.getDocuments).toHaveBeenCalledTimes(1);
+    });
+
+    test('releases processing state when context exceeds its limit', async () => {
+        const llmService = { generateResponse: jest.fn() };
+        const knowledgeService = {
+            isEnabled: () => true,
+            isAvailable: () => true,
+            getDocuments: () => [{ filename: 'large.md', content: 'x'.repeat(500), characterCount: 500 }]
+        };
+        const service = new AutoReplyService({
+            llmService,
+            config: makeConfig({ contextMaxTotalChars: 200 }),
+            knowledgeService,
+            sendMessage: jest.fn(),
+            logger
+        });
+
+        await expect(service.process(message())).resolves.toMatchObject({ status: 'failed', code: 'CONTEXT_LIMIT_ERROR' });
+        expect(llmService.generateResponse).not.toHaveBeenCalled();
+        expect(service.activeCount).toBe(0);
     });
 
     test('honors an allowlist and ignores unlisted chats', async () => {

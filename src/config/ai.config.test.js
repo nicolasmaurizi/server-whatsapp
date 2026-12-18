@@ -64,6 +64,13 @@ describe('AI configuration', () => {
         expect(config.autoReplyDedupMaxEntries).toBe(50);
         expect(config.autoReplyMaxResponseChars).toBe(1000);
         expect(config.autoReplyAllowedChatIds).toEqual(['123@c.us', '456@lid']);
+        expect(config.contextMaxTotalChars).toBe(40_000);
+    });
+
+    test('loads and validates the complete context limit', () => {
+        expect(loadAIConfig(enabledEnv({ AI_CONTEXT_MAX_TOTAL_CHARS: '50000' })).contextMaxTotalChars).toBe(50_000);
+        expect(() => loadAIConfig(enabledEnv({ AI_CONTEXT_MAX_TOTAL_CHARS: '0' })))
+            .toThrow('AI_CONTEXT_MAX_TOTAL_CHARS is invalid');
     });
 
     test('rejects invalid automatic reply limits', () => {

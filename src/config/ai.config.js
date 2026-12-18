@@ -12,7 +12,8 @@ const DEFAULTS = Object.freeze({
     autoReplyDedupTtlMs: 600_000,
     autoReplyDedupMaxEntries: 10_000,
     autoReplyMaxResponseChars: 2_000,
-    autoReplyAllowedChatIds: []
+    autoReplyAllowedChatIds: [],
+    contextMaxTotalChars: 40_000
 });
 
 function loadAIConfig(env = process.env) {
@@ -32,7 +33,8 @@ function loadAIConfig(env = process.env) {
         autoReplyDedupTtlMs: parseInteger(env.AI_AUTO_REPLY_DEDUP_TTL_MS, DEFAULTS.autoReplyDedupTtlMs, 'AI_AUTO_REPLY_DEDUP_TTL_MS', 1_000, 86_400_000),
         autoReplyDedupMaxEntries: parseInteger(env.AI_AUTO_REPLY_DEDUP_MAX_ENTRIES, DEFAULTS.autoReplyDedupMaxEntries, 'AI_AUTO_REPLY_DEDUP_MAX_ENTRIES', 1, 100_000),
         autoReplyMaxResponseChars: parseInteger(env.AI_AUTO_REPLY_MAX_RESPONSE_CHARS, DEFAULTS.autoReplyMaxResponseChars, 'AI_AUTO_REPLY_MAX_RESPONSE_CHARS', 1, 20_000),
-        autoReplyAllowedChatIds: parseAllowlist(env.AI_AUTO_REPLY_ALLOWED_CHAT_IDS)
+        autoReplyAllowedChatIds: parseAllowlist(env.AI_AUTO_REPLY_ALLOWED_CHAT_IDS),
+        contextMaxTotalChars: parseInteger(env.AI_CONTEXT_MAX_TOTAL_CHARS, DEFAULTS.contextMaxTotalChars, 'AI_CONTEXT_MAX_TOTAL_CHARS', 1, 100_000)
     };
 
     if (!enabled) return Object.freeze(config);

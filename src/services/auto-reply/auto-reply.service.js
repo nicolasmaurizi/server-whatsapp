@@ -1,7 +1,8 @@
 const { MessageDeduplication } = require('./message-deduplication');
+const { ContextBuilder } = require('../context/context.builder');
 
 class AutoReplyService {
-    constructor({ llmService, config, sendMessage, logger = console, deduplication, clock = () => Date.now() }) {
+    constructor({ llmService, config, sendMessage, logger = console, deduplication, clock = () => Date.now(), knowledgeService, contextBuilder }) {
         if (!llmService || typeof llmService.generateResponse !== 'function') {
             throw new TypeError('AutoReplyService requires an LLM service.');
         }
@@ -12,6 +13,8 @@ class AutoReplyService {
         this.sendMessage = sendMessage;
         this.logger = logger;
         this.clock = clock;
+        this.knowledgeService = knowledgeService || null;
+        this.contextBuilder = contextBuilder || new ContextBuilder({ maxTotalChars: config.contextMaxTotalChars });
         this.deduplication = deduplication || new MessageDeduplication({
             ttlMs: config.autoReplyDedupTtlMs,
             maxEntries: config.autoReplyDedupMaxEntries,
@@ -48,10 +51,11 @@ class AutoReplyService {
         this.logger.info?.('ai_auto_reply_processing_started');
 
         try {
-            const result = await this.llmService.generateResponse({
+            const result = await this.llmService.generateResponse(this.contextBuilder.build({
                 systemPrompt: this.config.systemPrompt,
-                messages: [{ role: 'user', content: message.text }]
-            });
+                knowledge: this.getKnowledgeContext(),
+                userMessage: message.text
+            }));
             const text = result?.text;
             if (typeof text !== 'string' || text.trim().length === 0) {
                 this.logger.warn?.('ai_auto_reply_invalid_response');
@@ -72,6 +76,17 @@ class AutoReplyService {
             this.activeCount -= 1;
             this.inFlightChats.delete(message.chatId);
         }
+    }
+
+    getKnowledgeContext() {
+        if (!this.knowledgeService?.isEnabled?.()) {
+            return { enabled: false, available: false, documents: [] };
+        }
+        return {
+            enabled: true,
+            available: Boolean(this.knowledgeService.isAvailable?.()),
+            documents: this.knowledgeService.getDocuments?.()
+        };
     }
 
     shutdown() {

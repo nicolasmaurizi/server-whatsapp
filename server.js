@@ -5,11 +5,15 @@ const { loadAIConfig } = require('./src/config/ai.config');
 const { createLLMService } = require('./src/services/llm/llm.service');
 const { AutoReplyService } = require('./src/services/auto-reply/auto-reply.service');
 const { registerIncomingMessageHandler } = require('./src/handlers/incoming-message.handler');
+const { loadKnowledgeConfig } = require('./src/config/knowledge.config');
+const { KnowledgeService } = require('./src/services/knowledge/knowledge.service');
 
 const app = express();
 app.use(express.json());
 
 const aiConfig = loadAIConfig();
+const knowledgeConfig = loadKnowledgeConfig(process.env, __dirname);
+const knowledgeService = new KnowledgeService({ config: knowledgeConfig });
 
 let qrCodeImage = null;
 let initializationStatus = 'initializing';
@@ -38,20 +42,32 @@ client.on('disconnected', () => {
     initializationStatus = 'disconnected';
 });
 
-if (aiConfig.enabled) {
-    const llmService = createLLMService(aiConfig);
-    const autoReplyService = new AutoReplyService({
-        llmService,
-        config: aiConfig,
-        sendMessage: (chatId, text) => client.sendMessage(chatId, text),
-        logger: console
-    });
-    registerIncomingMessageHandler(client, { autoReplyService, logger: console });
-    console.log('AI automatic replies enabled');
-}
-
 async function initializeWhatsAppClient() {
     try {
+        const knowledgeInitialization = knowledgeService.initialize();
+        if (knowledgeInitialization) {
+            await knowledgeInitialization;
+            const metadata = knowledgeService.getMetadata();
+            console.log('Local knowledge base enabled');
+            console.log(`Knowledge documents loaded: ${metadata.documentCount}`);
+            console.log(`Knowledge characters loaded: ${metadata.totalCharacters}`);
+        } else {
+            console.log('Local knowledge base disabled');
+        }
+
+        if (aiConfig.enabled) {
+            const llmService = createLLMService(aiConfig);
+            const autoReplyService = new AutoReplyService({
+                llmService,
+                config: aiConfig,
+                sendMessage: (chatId, text) => client.sendMessage(chatId, text),
+                logger: console,
+                knowledgeService
+            });
+            registerIncomingMessageHandler(client, { autoReplyService, logger: console });
+            console.log('AI automatic replies enabled');
+        }
+
         await client.initialize();
     } catch (error) {
         initializationStatus = 'failed';
@@ -106,6 +122,8 @@ app.get('/qr', (req, res) => {
 });
 
 app.getWhatsAppInitializationStatus = () => initializationStatus;
+app.getKnowledgeMetadata = () => knowledgeService.getMetadata();
+app.stopKnowledgeHotReload = () => knowledgeService.shutdown();
 
 module.exports = app; 
 
