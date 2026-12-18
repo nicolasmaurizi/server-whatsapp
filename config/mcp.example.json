@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "inventory": {
+      "enabled": true,
+      "transport": "streamable-http",
+      "url": "https://mcp.example.invalid/inventory",
+      "auth": { "type": "bearer", "tokenEnv": "MCP_INVENTORY_TOKEN" },
+      "allowedTools": ["check_stock"],
+      "toolPolicies": {
+        "check_stock": { "enabled": true, "mode": "read-only" }
+      }
+    }
+  }
+}

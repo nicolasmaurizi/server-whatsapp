@@ -1,0 +1,27 @@
+{
+  "mcpServers": {
+    "noventia": {
+      "enabled": true,
+      "transport": "streamable-http",
+      "url": "http://127.0.0.1:3100/mcp",
+      "auth": {
+        "type": "bearer",
+        "tokenEnv": "MCP_NOVENTIA_TOKEN"
+      },
+      "allowedTools": [
+        "search_products",
+        "get_product",
+        "get_price",
+        "check_stock",
+        "get_order_status"
+      ],
+      "toolPolicies": {
+        "search_products": { "enabled": true, "mode": "read-only" },
+        "get_product": { "enabled": true, "mode": "read-only" },
+        "get_price": { "enabled": true, "mode": "read-only" },
+        "check_stock": { "enabled": true, "mode": "read-only" },
+        "get_order_status": { "enabled": true, "mode": "read-only" }
+      }
+    }
+  }
+}

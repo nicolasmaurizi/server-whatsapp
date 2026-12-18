@@ -1,0 +1,19 @@
+const { createError, CODES } = require('../services/llm/llm.errors');
+const path = require('node:path');
+
+const DEFAULTS = Object.freeze({ enabled: false, executionEnabled: false, configFile: './config/mcp.json', connectionTimeoutMs: 10_000, maxServers: 5, discoveryTimeoutMs: 10_000, maxToolsPerServer: 50, maxDiscoveryPages: 10, maxToolCalls: 3, toolTimeoutMs: 10_000, maxToolRounds: 1, maxToolResultChars: 12_000, maxTotalToolResultChars: 24_000, maxExecutionDurationMs: 30_000, maxConcurrentToolExecutions: 3 });
+
+function loadMCPConfig(env = process.env, appRoot = process.cwd()) {
+    const requested = parseBoolean(env.AI_MCP_ENABLED, false, 'AI_MCP_ENABLED');
+    const aiEnabled = parseBoolean(env.AI_AUTO_REPLY_ENABLED, false, 'AI_AUTO_REPLY_ENABLED');
+    const configured = env.AI_MCP_CONFIG_FILE || DEFAULTS.configFile;
+    if (path.isAbsolute(configured) || !configured.trim()) throw configurationError('AI_MCP_CONFIG_FILE must be a relative path.');
+    const resolved = path.resolve(appRoot, configured);
+    if (!resolved.startsWith(path.resolve(appRoot) + path.sep)) throw configurationError('AI_MCP_CONFIG_FILE must remain within the application directory.');
+    const executionRequested = parseBoolean(env.AI_MCP_EXECUTION_ENABLED, false, 'AI_MCP_EXECUTION_ENABLED');
+    return Object.freeze({ enabled: aiEnabled && requested, executionEnabled: aiEnabled && requested && executionRequested, requestedEnabled: requested, executionRequested, configFile: resolved, connectionTimeoutMs: parseInteger(env.AI_MCP_CONNECTION_TIMEOUT_MS, DEFAULTS.connectionTimeoutMs, 'AI_MCP_CONNECTION_TIMEOUT_MS', 1000, 120000), maxServers: parseInteger(env.AI_MCP_MAX_SERVERS, DEFAULTS.maxServers, 'AI_MCP_MAX_SERVERS', 1, 20), discoveryTimeoutMs: parseInteger(env.AI_MCP_DISCOVERY_TIMEOUT_MS, DEFAULTS.discoveryTimeoutMs, 'AI_MCP_DISCOVERY_TIMEOUT_MS', 1000, 120000), maxToolsPerServer: parseInteger(env.AI_MCP_MAX_TOOLS_PER_SERVER, DEFAULTS.maxToolsPerServer, 'AI_MCP_MAX_TOOLS_PER_SERVER', 1, 1000), maxDiscoveryPages: parseInteger(env.AI_MCP_MAX_DISCOVERY_PAGES, DEFAULTS.maxDiscoveryPages, 'AI_MCP_MAX_DISCOVERY_PAGES', 1, 100), maxToolCalls: parseInteger(env.AI_MCP_MAX_TOOL_CALLS, DEFAULTS.maxToolCalls, 'AI_MCP_MAX_TOOL_CALLS', 1, 10), toolTimeoutMs: parseInteger(env.AI_MCP_TOOL_TIMEOUT_MS, DEFAULTS.toolTimeoutMs, 'AI_MCP_TOOL_TIMEOUT_MS', 1000, 120000), maxToolRounds: parseInteger(env.AI_MCP_MAX_TOOL_ROUNDS, DEFAULTS.maxToolRounds, 'AI_MCP_MAX_TOOL_ROUNDS', 1, 3), maxToolResultChars: parseInteger(env.AI_MCP_MAX_TOOL_RESULT_CHARS, DEFAULTS.maxToolResultChars, 'AI_MCP_MAX_TOOL_RESULT_CHARS', 100, 100000), maxTotalToolResultChars: parseInteger(env.AI_MCP_MAX_TOTAL_TOOL_RESULT_CHARS, DEFAULTS.maxTotalToolResultChars, 'AI_MCP_MAX_TOTAL_TOOL_RESULT_CHARS', 100, 200000), maxExecutionDurationMs: parseInteger(env.AI_MCP_MAX_EXECUTION_DURATION_MS, DEFAULTS.maxExecutionDurationMs, 'AI_MCP_MAX_EXECUTION_DURATION_MS', 1000, 300000), maxConcurrentToolExecutions: parseInteger(env.AI_MCP_MAX_CONCURRENT_TOOL_EXECUTIONS, DEFAULTS.maxConcurrentToolExecutions, 'AI_MCP_MAX_CONCURRENT_TOOL_EXECUTIONS', 1, 20) });
+}
+function parseBoolean(value, fallback, name) { if (value === undefined || value === '') return fallback; const normalized = String(value).trim().toLowerCase(); if (normalized === 'true') return true; if (normalized === 'false') return false; throw configurationError(`${name} must be true or false.`); }
+function parseInteger(value, fallback, name, min, max) { if (value === undefined || value === '') return fallback; if (!/^\d+$/.test(String(value).trim())) throw configurationError(`${name} is invalid.`); const parsed = Number(value); if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) throw configurationError(`${name} is invalid.`); return parsed; }
+function configurationError(message) { return createError(CODES.CONFIGURATION, message); }
+module.exports = { DEFAULTS, loadMCPConfig };
