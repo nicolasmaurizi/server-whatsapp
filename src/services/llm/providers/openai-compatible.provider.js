@@ -1,5 +1,6 @@
 const { createError, CODES } = require('../llm.errors');
 const { validateGenerationRequest } = require('../llm.provider');
+const { normalizeToolCalls } = require('../llm.tool-response');
 
 class OpenAICompatibleProvider {
     constructor(config, options = {}) {
@@ -53,7 +54,11 @@ class OpenAICompatibleProvider {
                         ...validated.messages
                     ],
                     max_tokens: validated.maxOutputTokens || this.config.maxOutputTokens,
-                    temperature: validated.temperature ?? this.config.temperature
+                    temperature: validated.temperature ?? this.config.temperature,
+                    ...(validated.tools.length > 0 ? {
+                        tools: validated.tools.map(tool => ({ type: 'function', function: tool.function })),
+                        tool_choice: 'auto'
+                    } : {})
                 }),
                 signal: controller.signal,
                 redirect: 'manual'
@@ -80,12 +85,30 @@ class OpenAICompatibleProvider {
             }
 
             const choice = payload?.choices?.[0];
-            const text = choice?.message?.content;
-            if (typeof text !== 'string' || text.trim().length === 0) {
+            const message = choice?.message;
+            if (!choice || !message || typeof message !== 'object') throw createError(CODES.INVALID_RESPONSE, 'LLM provider returned a malformed response.');
+            const hasToolCalls = Array.isArray(message.tool_calls);
+            const text = message.content;
+            if (hasToolCalls) {
+                if (typeof text === 'string' && text.trim().length > 0) throw createError(CODES.INVALID_RESPONSE, 'LLM provider returned mixed text and tool calls.');
+                if (choice.finish_reason !== undefined && choice.finish_reason !== null && choice.finish_reason !== 'tool_calls') throw createError(CODES.INVALID_RESPONSE, 'LLM provider returned an inconsistent tool-call finish reason.');
+            } else if (typeof text !== 'string' || text.trim().length === 0) {
                 throw createError(CODES.INVALID_RESPONSE, 'LLM provider returned no generated text.');
             }
 
             const usage = payload.usage || {};
+            if (hasToolCalls) return {
+                ...normalizeToolCalls(message.tool_calls, validated.tools, validated.maxToolCalls || this.config.maxToolCalls || 3),
+                provider: this.config.provider,
+                model: typeof payload.model === 'string' && payload.model ? payload.model : this.config.model,
+                usage: {
+                    inputTokens: numberOrNull(usage.prompt_tokens),
+                    outputTokens: numberOrNull(usage.completion_tokens),
+                    totalTokens: numberOrNull(usage.total_tokens)
+                },
+                latencyMs: Date.now() - startedAt,
+                finishReason: typeof choice.finish_reason === 'string' ? choice.finish_reason : null
+            };
             return {
                 text,
                 provider: this.config.provider,

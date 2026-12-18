@@ -1,8 +1,9 @@
 const { MessageDeduplication } = require('./message-deduplication');
 const { ContextBuilder } = require('../context/context.builder');
+const { createProviderToolCatalog } = require('../mcp/mcp.tool.adapter');
 
 class AutoReplyService {
-    constructor({ llmService, config, sendMessage, logger = console, deduplication, clock = () => Date.now(), knowledgeService, contextBuilder }) {
+    constructor({ llmService, config, sendMessage, logger = console, deduplication, clock = () => Date.now(), knowledgeService, contextBuilder, toolRegistry, mcpEnabled = false, executionEnabled = false, authorizedExecutionChatIds = [], maxToolCalls = 3, toolOrchestrator }) {
         if (!llmService || typeof llmService.generateResponse !== 'function') {
             throw new TypeError('AutoReplyService requires an LLM service.');
         }
@@ -15,6 +16,12 @@ class AutoReplyService {
         this.clock = clock;
         this.knowledgeService = knowledgeService || null;
         this.contextBuilder = contextBuilder || new ContextBuilder({ maxTotalChars: config.contextMaxTotalChars });
+        this.toolRegistry = toolRegistry || null;
+        this.mcpEnabled = Boolean(mcpEnabled);
+        this.executionEnabled = Boolean(executionEnabled);
+        this.authorizedExecutionChatIds = new Set(authorizedExecutionChatIds);
+        this.maxToolCalls = maxToolCalls;
+        this.toolOrchestrator = toolOrchestrator || null;
         this.deduplication = deduplication || new MessageDeduplication({
             ttlMs: config.autoReplyDedupTtlMs,
             maxEntries: config.autoReplyDedupMaxEntries,
@@ -25,6 +32,7 @@ class AutoReplyService {
         this.cooldownByChat = new Map();
         this.activeCount = 0;
         this.stopping = false;
+        this.shutdownController = new AbortController();
     }
 
     async process(message) {
@@ -51,11 +59,19 @@ class AutoReplyService {
         this.logger.info?.('ai_auto_reply_processing_started');
 
         try {
-            const result = await this.llmService.generateResponse(this.contextBuilder.build({
+            const context = this.contextBuilder.build({
                 systemPrompt: this.config.systemPrompt,
                 knowledge: this.getKnowledgeContext(),
                 userMessage: message.text
-            }));
+            });
+            const tools = this.getToolCatalog(message.chatId);
+            let result;
+            if (tools.length > 0 && this.executionEnabled && this.toolOrchestrator) result = await this.toolOrchestrator.run(context, tools, message.chatId, this.shutdownController.signal);
+            else result = await this.llmService.generateResponse(tools.length > 0 ? { ...context, tools, maxToolCalls: this.maxToolCalls } : context);
+            if (result?.type === 'tool_calls') {
+                this.logger.info?.('ai_auto_reply_tool_calls_deferred', { count: result.calls?.length || 0 });
+                return { status: 'deferred_tool_calls', calls: result.calls };
+            }
             const text = result?.text;
             if (typeof text !== 'string' || text.trim().length === 0) {
                 this.logger.warn?.('ai_auto_reply_invalid_response');
@@ -89,8 +105,17 @@ class AutoReplyService {
         };
     }
 
+    getToolCatalog(chatId) {
+        if (!this.mcpEnabled || !this.toolRegistry?.getRegisteredTools) return [];
+        if (this.executionEnabled && (!this.authorizedExecutionChatIds.size || !this.authorizedExecutionChatIds.has(chatId))) return [];
+        const entries = this.executionEnabled && this.toolRegistry.getExecutionEligibleTools ? this.toolRegistry.getExecutionEligibleTools() : this.toolRegistry.getRegisteredTools();
+        return createProviderToolCatalog(entries);
+    }
+
     shutdown() {
         this.stopping = true;
+        this.shutdownController.abort();
+        this.toolOrchestrator?.shutdown?.();
     }
 
     cleanupCooldowns(now = this.clock()) {

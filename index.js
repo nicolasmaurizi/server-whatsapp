@@ -7,7 +7,9 @@ let shuttingDown = false;
 async function shutdown() {
     if (shuttingDown) return;
     shuttingDown = true;
+    await app.stopAI?.();
     await app.stopKnowledgeHotReload?.();
+    await app.stopMCP?.();
     server.close();
 }
 

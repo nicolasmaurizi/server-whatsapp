@@ -7,6 +7,11 @@ const { AutoReplyService } = require('./src/services/auto-reply/auto-reply.servi
 const { registerIncomingMessageHandler } = require('./src/handlers/incoming-message.handler');
 const { loadKnowledgeConfig } = require('./src/config/knowledge.config');
 const { KnowledgeService } = require('./src/services/knowledge/knowledge.service');
+const { loadMCPConfig } = require('./src/config/mcp.config');
+const { MCPManager } = require('./src/services/mcp/mcp.manager');
+const { MCPExecutionPolicy } = require('./src/services/mcp/mcp.execution.policy');
+const { MCPToolExecutor } = require('./src/services/mcp/mcp.tool.executor');
+const { LLMToolOrchestrator } = require('./src/services/llm/llm.tool.orchestrator');
 
 const app = express();
 app.use(express.json());
@@ -14,9 +19,12 @@ app.use(express.json());
 const aiConfig = loadAIConfig();
 const knowledgeConfig = loadKnowledgeConfig(process.env, __dirname);
 const knowledgeService = new KnowledgeService({ config: knowledgeConfig });
+const mcpConfig = loadMCPConfig(process.env, __dirname);
+const mcpManager = new MCPManager({ config: mcpConfig });
 
 let qrCodeImage = null;
 let initializationStatus = 'initializing';
+let activeAutoReplyService = null;
 
 const client = new Client({
     authStrategy: new LocalAuth(),
@@ -55,15 +63,28 @@ async function initializeWhatsAppClient() {
             console.log('Local knowledge base disabled');
         }
 
+        const mcpInitialization = mcpManager.initialize();
+        if (mcpInitialization?.then) await mcpInitialization;
+
         if (aiConfig.enabled) {
             const llmService = createLLMService(aiConfig);
+            const executionPolicy = new MCPExecutionPolicy({ manager: mcpManager, authorizedChatIds: aiConfig.autoReplyAllowedChatIds, maxToolCalls: mcpConfig.maxToolCalls });
+            const toolExecutor = new MCPToolExecutor({ config: mcpConfig, logger: console });
+            const toolOrchestrator = new LLMToolOrchestrator({ llmService, executionPolicy, executor: toolExecutor, config: mcpConfig, logger: console });
             const autoReplyService = new AutoReplyService({
                 llmService,
                 config: aiConfig,
                 sendMessage: (chatId, text) => client.sendMessage(chatId, text),
                 logger: console,
-                knowledgeService
+                knowledgeService,
+                toolRegistry: mcpManager,
+                mcpEnabled: mcpConfig.enabled,
+                executionEnabled: mcpConfig.executionEnabled,
+                authorizedExecutionChatIds: aiConfig.autoReplyAllowedChatIds,
+                maxToolCalls: mcpConfig.maxToolCalls,
+                toolOrchestrator
             });
+            activeAutoReplyService = autoReplyService;
             registerIncomingMessageHandler(client, { autoReplyService, logger: console });
             console.log('AI automatic replies enabled');
         }
@@ -124,6 +145,12 @@ app.get('/qr', (req, res) => {
 app.getWhatsAppInitializationStatus = () => initializationStatus;
 app.getKnowledgeMetadata = () => knowledgeService.getMetadata();
 app.stopKnowledgeHotReload = () => knowledgeService.shutdown();
+app.stopAI = () => activeAutoReplyService?.shutdown?.();
+app.getMCPMetadata = () => mcpManager.getMetadata();
+app.getMCPRegisteredTools = () => mcpManager.getRegisteredTools();
+app.getMCPToolDefinition = toolId => mcpManager.getToolDefinition(toolId);
+app.getMCPDiscoveryMetadata = () => mcpManager.getDiscoveryMetadata();
+app.stopMCP = () => mcpManager.shutdown();
 
 module.exports = app; 
 
